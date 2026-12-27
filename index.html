@@ -1,0 +1,52 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shop Watch</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef3ff;--fg:#111a44;--card:#fff;--hit:#ffd21f}
+@media(prefers-color-scheme:dark){:root{--bg:#111a44;--fg:#eef3ff;--card:#1d2966}}
+body{font:16px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--fg);max-width:960px;margin:auto;padding:20px}
+h1{font:italic 900 2.6rem/1 Impact,system-ui,sans-serif;margin:0 0 16px}
+input,button{font:inherit;padding:8px 12px;border-radius:6px;border:2px solid var(--fg);background:var(--card);color:var(--fg)}
+#list button{margin:8px 6px 0 0}
+#shop{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.item{background:var(--card);padding:8px;border-radius:6px}.item img{width:100%}
+.hit{background:var(--hit);color:#111a44;order:-1}
+</style>
+<h1>Shop Watch</h1>
+<form id="f"><input id="q" placeholder="Skin, emote or bundle name" aria-label="Item name"> <button>Add to wishlist</button></form>
+<div id="list"></div>
+<p><button id="copy">Copy wishlist for GitHub</button></p>
+<p id="status">Loading today’s shop…</p>
+<div id="shop"></div>
+<script>
+const $=id=>document.getElementById(id);
+let wish=[],items=[];
+function draw(){
+  $("list").replaceChildren(...wish.map((w,i)=>{const b=document.createElement("button");b.textContent=w+" ✕";b.onclick=()=>{wish.splice(i,1);save()};return b}));
+  let n=0;
+  $("shop").replaceChildren(...items.map(it=>{
+    const d=document.createElement("div"),hit=wish.some(w=>it.name.toLowerCase().includes(w.toLowerCase()));
+    d.className="item"+(hit?" hit":"");n+=hit;
+    if(it.img){const m=new Image();m.src=it.img;m.alt="";m.loading="lazy";d.append(m)}
+    d.append(it.name,document.createElement("br"),it.price+" V-Bucks offer");return d}));
+  if(items.length)$("status").textContent=n?n+" wishlist match(es), shown first in yellow.":"No wishlist items in today’s shop.";
+}
+function save(){try{localStorage.wish=JSON.stringify(wish)}catch{}draw()}
+$("f").onsubmit=e=>{e.preventDefault();const v=$("q").value.trim();if(v&&!wish.includes(v))wish.push(v);$("q").value="";save()};
+$("copy").onclick=()=>navigator.clipboard.writeText(JSON.stringify(wish)).then(()=>$("copy").textContent="Copied wishlist");
+async function load(){
+  try{wish=JSON.parse(localStorage.wish)}catch{try{wish=await(await fetch("wishlist.json")).json()}catch{}}
+  draw();
+  try{
+    const r=await fetch("https://fortnite-api.com/v2/shop");if(!r.ok)throw 0;
+    const seen=new Map();
+    for(const e of (await r.json()).data.entries){
+      const all=["brItems","tracks","instruments","cars","legoKits"].flatMap(k=>e[k]||[]);
+      if(e.bundle)all.unshift({name:e.bundle.name,images:{icon:e.bundle.image}});
+      for(const i of all){const name=i.name||i.title,old=seen.get(name);
+        if(name&&(!old||e.finalPrice<old.price))seen.set(name,{name,price:e.finalPrice,img:i.images?.icon||i.images?.smallIcon||i.images?.small||i.albumArt})}
+    }
+    items=[...seen.values()];draw();
+  }catch{$("status").textContent="Couldn’t load the shop. Reload in a few minutes."}
+}
+load();
+</script></html>
