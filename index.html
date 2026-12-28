@@ -38,11 +38,25 @@ input{width:100%}
 <script>
 const $=id=>document.getElementById(id),API="https://fortnite-api.com/v2/";
 const KINDS=["brItems","tracks","instruments","cars","legoKits"];
-let wish=[],offers=[],all,sel=-1;
+let wish=[],offers=[],all,sel=-1,history=new Map();
+// Shop days are UTC days; newest first
+const days=h=>[...new Set((h||[]).map(d=>Math.floor(Date.parse(d)/864e5)))].sort((a,b)=>b-a);
+const today=()=>Math.floor(Date.now()/864e5);
+const count=n=>n+(n===1?" day":" days");
+function previous(h){ // for an item on sale now: skip the current unbroken run
+  const t=days(h);if(!t.length)return"";
+  let i=0;
+  if(t[0]>=today()-1){while(t[i]-t[i+1]===1)i++;i++}
+  return i<t.length?"Previous visit: "+count(today()-t[i])+" ago":"First time in the shop";
+}
+function lastSeen(h){ // for search suggestions
+  const t=days(h);if(!t.length)return"no shop history";
+  return t[0]>=today()?"in the shop today":"last in shop "+count(today()-t[0])+" ago";
+}
 const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e};
 const icon=i=>i.images?.smallIcon||i.images?.icon||i.images?.small||i.albumArt;
 const get=async p=>{const r=await fetch(API+p);if(!r.ok)throw 0;return(await r.json()).data};
- 
+
 function draw(){
   $("list").replaceChildren(...wish.map((w,i)=>{const b=el("button","",w+" ✕");b.onclick=()=>{wish.splice(i,1);save()};return b}));
   const sections=new Map();let hits=0;
@@ -56,7 +70,9 @@ function draw(){
     t.style.background=`linear-gradient(#${c.color1||"3a8ee6"},#${c.color3||c.color2||"12306e"})`;
     const src=e.newDisplayAsset?.renderImages?.[0]?.image||e.bundle?.image||items[0]?.images?.featured||(items[0]&&icon(items[0]));
     if(src){const m=el("img");m.src=src;m.alt="";m.loading="lazy";t.append(m)}
-    const info=el("div");info.append(el("b","",e.bundle?.name||names[0]),el("span","",e.finalPrice+" V-Bucks"+(e.regularPrice>e.finalPrice?" (was "+e.regularPrice+")":"")));
+    const info=el("div");info.append(el("b","",e.bundle?.name||names[0]),el("span","",e.finalPrice+" V-Bucks"+(e.regularPrice>e.finalPrice?" (was "+e.regularPrice+")":"")),el("br"));
+    const known=items.find(i=>history.get(i.id)?.length);
+    if(known)info.append(el("span","",previous(history.get(known.id))),el("br"));
     t.append(info);
     const s=e.layout?.name||"More";
     if(!sections.has(s))sections.set(s,[]);
@@ -67,11 +83,11 @@ function draw(){
 }
 function save(){try{localStorage.wish=JSON.stringify(wish)}catch{}draw()}
 function add(name){if(name&&!wish.includes(name))wish.push(name);$("q").value="";$("sug").replaceChildren();save()}
- 
+
 function loadAll(){
-  return all||=get("cosmetics").then(d=>{
+  return all||=get("cosmetics?responseFlags=4").then(d=>{
     const m=new Map();
-    for(const i of Object.values(d).flat()){const n=i.name||i.title;if(n&&!m.has(n))m.set(n,{name:n,type:i.type?.displayValue||(i.title?"Jam track":"Item"),img:icon(i)})}
+    for(const i of Object.values(d).flat()){const n=i.name||i.title;history.set(i.id,i.shopHistory);if(n&&!m.has(n))m.set(n,{name:n,history:i.shopHistory,type:i.type?.displayValue||(i.title?"Jam track":"Item"),img:icon(i)})}
     return[...m.values()]});
 }
 async function suggest(){
@@ -83,7 +99,7 @@ async function suggest(){
   const found=list.filter(i=>i.name.toLowerCase().includes(v)).sort((a,b)=>b.name.toLowerCase().startsWith(v)-a.name.toLowerCase().startsWith(v)).slice(0,8);
   $("sug").replaceChildren(...found.map(i=>{const b=el("button");b.dataset.name=i.name;
     if(i.img){const m=el("img");m.src=i.img;m.alt="";b.append(m)}
-    b.append(el("span","",i.name+" ("+i.type+")"));b.onclick=()=>add(i.name);return b}));
+    b.append(el("span","",i.name+" ("+i.type+"), "+lastSeen(i.history)));b.onclick=()=>add(i.name);return b}));
 }
 $("q").oninput=suggest;
 $("q").onfocus=()=>loadAll().catch(()=>all=null);
@@ -97,8 +113,7 @@ $("copy").onclick=()=>navigator.clipboard.writeText(JSON.stringify(wish)).then((
 (async()=>{
   try{wish=JSON.parse(localStorage.wish)}catch{try{wish=await(await fetch("wishlist.json")).json()}catch{}}
   draw();
-  try{offers=(await get("shop")).entries.sort((a,b)=>(a.layout?.index??999)-(b.layout?.index??999)||b.sortPriority-a.sortPriority);draw()}
+  try{offers=(await get("shop")).entries.sort((a,b)=>(a.layout?.index??999)-(b.layout?.index??999)||b.sortPriority-a.sortPriority);draw();loadAll().then(draw).catch(()=>all=null)}
   catch{$("status").textContent="Couldn’t load the shop. Reload in a few minutes."}
 })();
 </script></html>
- 
